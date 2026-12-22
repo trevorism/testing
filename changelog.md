@@ -1,3 +1,8 @@
+## 1.8.0
+
+Verify access tokens with the shared `TokenVerifier` (micronaut-utility-beans 2.3.0): RS256 tokens signed by a key in
+auth's published key set are accepted alongside legacy HS512 tokens, which still need `signingKey`.
+
 ## 1.7.0
 
 Upgrade Micronaut to 5.2.1, shadow plugin to 9.6.1, datastore-client to 4.2.1. Clean up PR environments without `pull_request_target`.
