@@ -45,13 +45,13 @@ class DefaultHeartbeatService implements HeartbeatService {
     }
 
     @Override
-    boolean checkSuiteFreshness() {
-        boolean fresh = everyMonitoredSuiteIsFresh()
-        sendPing(fresh)
-        return fresh
+    boolean checkSuiteHealth() {
+        boolean healthy = everyMonitoredSuiteIsHealthy()
+        sendPing(healthy)
+        return healthy
     }
 
-    private boolean everyMonitoredSuiteIsFresh() {
+    private boolean everyMonitoredSuiteIsHealthy() {
         List<TestSuite> monitoredSuites = testSuiteService.list().findAll { it.name in MONITORED_SUITE_NAMES }
 
         List<String> missing = MONITORED_SUITE_NAMES - monitoredSuites.collect { it.name }
@@ -66,7 +66,13 @@ class DefaultHeartbeatService implements HeartbeatService {
             return false
         }
 
-        log.info("All ${monitoredSuites.size()} monitored test suites are fresh")
+        List<TestSuite> failing = monitoredSuites.findAll { !it.lastRunSuccess }
+        if (failing) {
+            log.error("Monitored test suites last ran red: ${failing.collect { it.name }}")
+            return false
+        }
+
+        log.info("All ${monitoredSuites.size()} monitored test suites ran recently and passed")
         return true
     }
 

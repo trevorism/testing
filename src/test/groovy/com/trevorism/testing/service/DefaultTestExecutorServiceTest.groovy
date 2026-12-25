@@ -9,7 +9,11 @@ import com.trevorism.testing.model.TestMetadata
 import com.trevorism.testing.model.TestSuite
 import org.junit.jupiter.api.Test
 
+import java.time.Instant
+
 class DefaultTestExecutorServiceTest {
+
+    private static final Date RAN_AT = Date.from(Instant.parse("2026-12-25T14:30:00Z"))
 
     private static void setField(Object target, String fieldName, Object value) {
         def field = target.class.getDeclaredField(fieldName)
@@ -42,44 +46,106 @@ class DefaultTestExecutorServiceTest {
 
     @Test
     void testNoErrorCreatedWhenFailureHasZeroTests() {
-        DefaultTestExecutorService testExecutorService = new DefaultTestExecutorService()
-        int errorCount = 0
+        List<TestSuite> persisted = []
+        List<TestError> errors = []
+        DefaultTestExecutorService testExecutorService = recordingExecutor(persisted, errors)
 
-        TestSuite suite = new TestSuite(id: "1", source: "my-service", kind: "cucumber", lastRunSuccess: false)
-        setField(testExecutorService, "testSuiteRepository", [
-                filter: { cf -> [suite] },
-                update: { id, s -> new TestSuite(id: id, source: s.source, kind: s.kind, lastRunSuccess: false) }
-        ] as Repository<TestSuite>)
-        setField(testExecutorService, "errorRepository", [
-                create: { e -> errorCount++; e }
-        ] as Repository<TestError>)
-        setField(testExecutorService, "testMetadataService", { id -> new TestMetadata(disabled: false, shouldFail: false) } as TestMetadataService)
+        testExecutorService.updateTestSuiteFromEvent(failureEvent(0))
 
-        TestEvent event = new TestEvent(service: "my-service", kind: "cucumber", success: false, numberOfTests: 0, date: new Date())
-        testExecutorService.updateTestSuiteFromEvent(event)
-
-        assert errorCount == 0
+        assert errors.isEmpty()
     }
 
     @Test
     void testErrorCreatedWhenFailureHasTests() {
-        DefaultTestExecutorService testExecutorService = new DefaultTestExecutorService()
-        int errorCount = 0
+        List<TestSuite> persisted = []
+        List<TestError> errors = []
+        DefaultTestExecutorService testExecutorService = recordingExecutor(persisted, errors)
 
+        testExecutorService.updateTestSuiteFromEvent(failureEvent(5))
+
+        assert errors.size() == 1
+        assert errors.first().source == "my-service"
+    }
+
+    @Test
+    void testFailingRunIsPersistedAsFailed() {
+        List<TestSuite> persisted = []
+        DefaultTestExecutorService testExecutorService = recordingExecutor(persisted, [])
+
+        testExecutorService.updateTestSuiteFromEvent(failureEvent(5))
+
+        assert persisted.size() == 1
+        assert !persisted.first().lastRunSuccess
+    }
+
+    @Test
+    void testPassingRunIsPersistedAsPassedAndRaisesNoError() {
+        List<TestSuite> persisted = []
+        List<TestError> errors = []
+        DefaultTestExecutorService testExecutorService = recordingExecutor(persisted, errors)
+
+        testExecutorService.updateTestSuiteFromEvent(new TestEvent(service: "my-service", kind: "cucumber",
+                success: true, numberOfTests: 12, durationMillis: 7000, date: RAN_AT))
+
+        assert persisted.size() == 1
+        assert persisted.first().lastRunSuccess
+        assert errors.isEmpty()
+    }
+
+    @Test
+    void testRunDateAndRuntimeArePersistedBecauseTheFreshnessMonitorReadsThem() {
+        List<TestSuite> persisted = []
+        DefaultTestExecutorService testExecutorService = recordingExecutor(persisted, [])
+
+        testExecutorService.updateTestSuiteFromEvent(new TestEvent(service: "my-service", kind: "cucumber",
+                success: true, numberOfTests: 3, durationMillis: 21400, date: RAN_AT))
+
+        assert persisted.first().lastRunDate == RAN_AT
+        assert persisted.first().lastRuntimeSeconds == 21
+    }
+
+    @Test
+    void testFailureIsStillRecordedWhenTheSuiteIsExpectedToFail() {
+        List<TestSuite> persisted = []
+        List<TestError> errors = []
+        DefaultTestExecutorService testExecutorService = recordingExecutor(persisted, errors,
+                new TestMetadata(disabled: false, shouldFail: true))
+
+        testExecutorService.updateTestSuiteFromEvent(failureEvent(5))
+
+        assert !persisted.first().lastRunSuccess
+        assert errors.isEmpty()
+    }
+
+    @Test
+    void testFailureRaisesNoErrorWhenTheSuiteIsDisabled() {
+        List<TestError> errors = []
+        DefaultTestExecutorService testExecutorService = recordingExecutor([], errors,
+                new TestMetadata(disabled: true, shouldFail: false))
+
+        testExecutorService.updateTestSuiteFromEvent(failureEvent(5))
+
+        assert errors.isEmpty()
+    }
+
+    private static TestEvent failureEvent(int numberOfTests) {
+        new TestEvent(service: "my-service", kind: "cucumber", success: false,
+                numberOfTests: numberOfTests, durationMillis: 4000, date: RAN_AT)
+    }
+
+    private static DefaultTestExecutorService recordingExecutor(List<TestSuite> persisted, List<TestError> errors,
+                                                                TestMetadata metadata = new TestMetadata(disabled: false, shouldFail: false)) {
+        DefaultTestExecutorService testExecutorService = new DefaultTestExecutorService()
         TestSuite suite = new TestSuite(id: "1", source: "my-service", kind: "cucumber", lastRunSuccess: false)
         setField(testExecutorService, "testSuiteRepository", [
                 filter: { cf -> [suite] },
-                update: { id, s -> new TestSuite(id: id, source: s.source, kind: s.kind, lastRunSuccess: false) }
+                update: { id, s -> persisted << s; s }
         ] as Repository<TestSuite>)
         setField(testExecutorService, "errorRepository", [
-                create: { e -> errorCount++; e }
+                create: { e -> errors << e; e }
         ] as Repository<TestError>)
-        setField(testExecutorService, "testMetadataService", { id -> new TestMetadata(disabled: false, shouldFail: false) } as TestMetadataService)
-
-        TestEvent event = new TestEvent(service: "my-service", kind: "cucumber", success: false, numberOfTests: 5, date: new Date())
-        testExecutorService.updateTestSuiteFromEvent(event)
-
-        assert errorCount == 1
+        setField(testExecutorService, "testMetadataService", { id -> metadata } as TestMetadataService)
+        return testExecutorService
     }
 
     @Test

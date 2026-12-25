@@ -17,10 +17,10 @@ class MonitorController {
     HeartbeatService heartbeatService
 
     @Tag(name = "Monitor Operations")
-    @Operation(summary = "Pings the external monitor when every monitored suite has run within its expected interval **Secure")
+    @Operation(summary = "Pings the external monitor when every monitored suite has run within its expected interval and passed **Secure")
     @Secure(value = Roles.USER, allowInternal = true, permissions = "RE")
     @Get(value = "/heartbeat", produces = MediaType.APPLICATION_JSON)
-    boolean checkSuiteFreshness() {
-        heartbeatService.checkSuiteFreshness()
+    boolean checkSuiteHealth() {
+        heartbeatService.checkSuiteHealth()
     }
 }
